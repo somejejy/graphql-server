@@ -1,0 +1,150 @@
+---
+kind: pipeline
+type: kubernetes
+name: default
+
+node:
+  instance: k
+
+trigger:
+  event:
+    exclude:
+      - promote
+      - pull_request
+      - rollback
+
+cl-templates:
+  # выполнять для всех v-тегов
+  allTags: &allTags
+    event: tag
+    ref:
+      include:
+        - refs/tags/v*
+
+  # выполнять только для rc-тегов
+  onlyRcTags: &onlyRcTags
+    event: tag
+    ref:
+      include:
+        - refs/tags/v*-rc*
+
+  # выполнять только для НЕ rc-тегов
+  notRcTags: &notRcTags
+    event: tag
+    ref:
+      include:
+        - refs/tags/v*
+      exclude:
+        - refs/tags/v*-rc*
+
+  # выполнять только для push
+  onlyPush: &onlyPush
+    event:
+      include:
+        - push
+      exclude:
+        - tag
+    repo:
+      exclude:
+        - TPLF/graphql-subgraph
+
+steps:
+  - name: drone_check
+    image: drone-checker
+    pull: always
+    depends_on: [clone]
+
+  - name: replace_placeholders
+    image: drone-templater
+    pull: always
+    settings:
+      version: ${DRONE_TAG##v}
+      commit: ${DRONE_COMMIT_SHA}
+      commit8: ${DRONE_COMMIT_SHA:0:8}
+      files:
+        - .js
+        - .mjs
+        - .ts
+        - .yml
+    depends_on: [drone_check]
+
+  - name: deps
+    image: node20-ext
+    pull: always
+    commands:
+      - yarn install --frozen-lockfile
+    depends_on: [npm_auth]
+
+  - name: codegen
+    image: node20-ext
+    pull: always
+    commands:
+      - yarn codegen
+    depends_on: [deps]
+
+  - name: tests
+    image: node20-ext
+    pull: always
+    commands:
+      - yarn run test
+    depends_on: [codegen]
+
+  - name: build
+    image: node20-ext
+    pull: always
+    commands:
+      - yarn run build
+    depends_on: [codegen]
+
+  - name: deps_production
+    image: node20-ext
+    pull: always
+    commands:
+      - yarn install --production --prefer-offline
+    when:
+      event: tag
+    depends_on: [tests, build]
+
+  - name: security_scan
+    image: drone-trivy
+    pull: always
+    settings:
+      severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+      timeout: 10m
+      mode: client
+      server:
+        from_secret: trivy_server
+    when: *onlyPush
+    depends_on: [publish_docker_scannable]
+
+  - name: stage_routing_rollout_deploy
+    <<: *deploy_helm
+    settings:
+      timeout: 1m
+      kube_api_server:
+        from_secret: k8s_stage_api_server
+      kube_certificate:
+        from_secret: k8s_stage_ca_base64
+      kube_token:
+        from_secret: k8s_stage_token
+      values_files:
+        - ci/helm/values/values-stage.yml
+    when: *allTags
+    depends_on: [publish_docker, create_routing_helm_package]
+
+  - name: stage_rollout_deploy
+    <<: *deploy_helm
+    when: *allTags
+    depends_on: [publish_docker, create_helm_package]
+
+  - name: production_routing_rollout_deploy
+    <<: *deploy_helm
+    settings:
+      timeout: 1m
+    when: *notRcTags
+    depends_on: [publish_docker, publish_routing_helm_package]
+
+  - name: production_rollout_deploy
+    <<: *deploy_helm
+    when: *notRcTags
+    depends_on: [publish_docker, publish_helm_package]

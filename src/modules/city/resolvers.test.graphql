@@ -1,0 +1,16 @@
+# eslint-disable @graphql-eslint/naming-convention
+query GetCities {
+    cities {
+        ... on CitiesPayload {
+            __typename
+            cities {
+                id
+                name
+            }
+        }
+
+        ... on InternalError {
+            __typename
+        }
+    }
+}

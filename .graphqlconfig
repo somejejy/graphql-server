@@ -1,0 +1,4 @@
+{
+  "name": "Stores GraphQL Schema",
+  "includes": ["./src/**/*.graphql"]
+}

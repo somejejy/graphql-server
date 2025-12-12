@@ -1,0 +1,32 @@
+schema:
+  - "src/graphql/**/*.graphql"
+  - "src/modules/**/typeDefs.graphql"
+documents:
+  - "src/modules/**/resolvers.test.graphql"
+extensions:
+  codegen:
+    generates:
+      ./src/types/graphql.gen.ts:
+        plugins:
+          - add:
+              content: /* eslint-disable */
+          - typescript:
+              nonOptionalTypename: true
+              scalars:
+                Id: "string | number"
+          - typescript-resolvers:
+              federation: true
+              useTypeImports: true
+              contextType: "@/context#RequestContextType"
+              makeResolverTypeCallable: true
+      ./src/:
+        preset: near-operation-file
+        presetConfig:
+          extension: .gen.ts
+          baseTypesPath: types/graphql.gen.ts
+        plugins:
+          - add:
+              content: /* eslint-disable */
+          - typescript-operations:
+              avoidOptionals: true
+          - typed-document-node

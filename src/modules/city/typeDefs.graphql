@@ -1,0 +1,19 @@
+type City  {
+    id: Int!
+    name: String!
+}
+
+type CitiesPayload {
+    cities: [City!]!
+}
+
+type InternalError {
+    message: String
+}
+
+union CitiesResult = CitiesPayload | InternalError
+
+extend type Query {
+    cities: CitiesResult!
+}
+
